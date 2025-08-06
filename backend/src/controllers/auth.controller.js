@@ -1,33 +1,52 @@
-// Kita simpan data user di sini untuk sementara (seharusnya di database)
-const users = [
-  { id: 1, username: 'chesta', password: 'password123', fullName: 'Chesta Nihh booss' },
-  { id: 2, username: 'azhar', password: 'password456', fullName: 'Azhar aja' }
-];
+const supabase = require('../config/supabase.config'); // Impor koneksi supabase
+const bcrypt = require('bcrypt'); // Kita perlu bcrypt untuk membandingkan hash
 
-exports.login = (req, res) => {
-  // Ambil username dan password dari body request
+exports.login = async (req, res) => {
   const { username, password } = req.body;
 
-  // Cek apakah username dan password dikirim
   if (!username || !password) {
     return res.status(400).send({ message: 'Username dan password tidak boleh kosong!' });
   }
 
-  // Cari user di dalam "database" kita
-  const user = users.find(u => u.username === username);
+  try {
+    // --- INI BAGIAN YANG BERUBAH ---
+    // Mencari user di database Supabase berdasarkan username
+    const { data: user, error: fetchError } = await supabase
+      .from('users') // dari tabel 'users'
+      .select('*') // ambil semua kolom
+      .eq('username', username) // yang username-nya sama dengan input
+      .single(); // kita hanya mengharapkan satu hasil
 
-  // Jika user tidak ditemukan atau password salah
-  if (!user || user.password !== password) {
-    return res.status(401).send({ message: 'Username atau password salah!' });
-  }
-
-  // Jika berhasil login
-  res.status(200).send({
-    message: 'Login berhasil!',
-    data: {
-      id: user.id,
-      username: user.username,
-      fullName: user.fullName
+    // Jika user tidak ditemukan atau ada error saat query
+    if (fetchError && fetchError.message !== 'JSON object requested, multiple (or no) rows returned') {
+        // melempar error jika bukan karena user tidak ditemukan
+        throw fetchError;
     }
-  });
+      
+    if (!user) {
+      return res.status(401).send({ message: 'Username atau password salah!' });
+    }
+
+    // Membandingkan password yang diinput dengan hash di database
+    const passwordMatch = await bcrypt.compare(password, user.password);
+
+    if (!passwordMatch) {
+      return res.status(401).send({ message: 'Username atau password salah!' });
+    }
+    // --- AKHIR BAGIAN YANG BERUBAH ---
+
+    // Jika login berhasil, kirim data user (tanpa password)
+    res.status(200).send({
+      message: 'Login berhasil!',
+      data: {
+        id: user.id,
+        username: user.username,
+        fullName: user.full_name
+      }
+    });
+
+  } catch (error) {
+    console.error('Error saat login:', error.message);
+    res.status(500).send({ message: 'Terjadi kesalahan pada server.' });
+  }
 };
